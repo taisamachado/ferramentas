@@ -158,6 +158,8 @@ li {
 .m-mini { width: auto; margin: 0; padding: 6px 10px; font-size: 13px; background: #e5e7eb; color: #374151; }
 .m-mini.add { background: #dbeafe; color: #1d4ed8; }
 .m-mini.red { background: #fee2e2; color: #b91c1c; }
+.m-mini:disabled { opacity: .5; }
+.m-linha input.m-sel { accent-color: #b91c1c; }
 .m-cat-foot { padding: 8px 12px; border-top: 1px solid #f1f5f9; display: flex; gap: 8px; }
 .m-info-linha { display: flex; justify-content: space-between; gap: 12px; padding: 9px 12px; border-top: 1px solid #f1f5f9; font-size: 14px; cursor: pointer; }
 .m-info-linha span:first-child { color: #6b7280; }
@@ -379,6 +381,7 @@ if (!M.mes) M.mes = mAgora();
 const mNomeMes = ym => { const [y, m] = ym.split("-").map(Number), t = new Date(y, m - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }); return t.charAt(0).toUpperCase() + t.slice(1); };
 const mProxMes = ym => { let [y, m] = ym.split("-").map(Number); m++; if (m > 12) { m = 1; y++; } return y + "-" + String(m).padStart(2, "0"); };
 let miCat = null, miId = null;
+let mRemCat = null, mRemSel = new Set();
 
 const mEsc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const mBrl = n => "R$ " + Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -411,23 +414,29 @@ function mRender() {
   } else {
     box.innerHTML = M.cats.map(c => {
       const sub = c.itens.reduce((a, i) => a + (mTemValor(i) ? Number(i.valor) : 0), 0);
+      const rem = mRemCat === c.id;
       const linhas = c.itens.map(i => `
         <div class="m-linha ${i.ok ? "feito" : ""}">
-          <input type="checkbox" ${i.ok ? "checked" : ""} data-mchk="${c.id}|${i.id}" aria-label="Pago">
-          <div class="m-info" data-medit="${c.id}|${i.id}">
+          ${rem
+            ? `<input type="checkbox" class="m-sel" ${mRemSel.has(i.id) ? "checked" : ""} data-msel="${i.id}" aria-label="Selecionar para remover">`
+            : `<input type="checkbox" ${i.ok ? "checked" : ""} data-mchk="${c.id}|${i.id}" aria-label="Pago">`}
+          <div class="m-info" ${rem ? `data-mseltxt="${i.id}"` : `data-medit="${c.id}|${i.id}"`}>
             <div class="m-nome">${mEsc(i.nome)}</div>
             ${(i.pag || i.nota) ? `<div class="m-sub">${[i.pag, i.nota].filter(Boolean).map(mEsc).join(" · ")}</div>` : ""}
           </div>
-          <div class="m-valor ${mTemValor(i) ? "" : "indef"}" data-mval="${c.id}|${i.id}" title="Toque para editar o valor">${mTemValor(i) ? mBrl(i.valor) : "A definir"}</div>
+          <div class="m-valor ${mTemValor(i) ? "" : "indef"}" ${rem ? "" : `data-mval="${c.id}|${i.id}" title="Toque para editar o valor"`}>${mTemValor(i) ? mBrl(i.valor) : "A definir"}</div>
         </div>`).join("");
+      const foot = rem
+        ? `<button type="button" class="m-mini red" data-mremok="${c.id}" ${mRemSel.size ? "" : "disabled"}>🗑 Remover selecionados (${mRemSel.size})</button>
+          <button type="button" class="m-mini" data-mremcancel="1">Cancelar</button>`
+        : `<button type="button" class="m-mini add" data-madd="${c.id}">+ Adicionar</button>
+          <button type="button" class="m-mini" data-mren="${c.id}">✏️ Renomear</button>
+          <button type="button" class="m-mini red" data-mrem="${c.id}">➖ Remover</button>
+          <button type="button" class="m-mini red" data-mdelcat="${c.id}" title="Apagar categoria inteira">🗑</button>`;
       return `<div class="m-cat">
         <div class="m-cat-head"><h3>${mEsc(c.nome)}</h3><span class="m-cat-total">${mBrl(sub)}</span></div>
         ${linhas}
-        <div class="m-cat-foot">
-          <button type="button" class="m-mini add" data-madd="${c.id}">+ Adicionar</button>
-          <button type="button" class="m-mini" data-mren="${c.id}">✏️ Renomear</button>
-          <button type="button" class="m-mini red" data-mdelcat="${c.id}">🗑</button>
-        </div></div>`;
+        <div class="m-cat-foot" style="flex-wrap:wrap">${foot}</div></div>`;
     }).join("");
   }
 
@@ -454,6 +463,28 @@ function mRender() {
   });
   document.querySelectorAll("[data-medit]").forEach(e => e.onclick = () => { const [c, i] = e.dataset.medit.split("|"); mAbrirItem(c, i); });
   document.querySelectorAll("[data-madd]").forEach(e => e.onclick = () => mAbrirItem(e.dataset.madd, null));
+  document.querySelectorAll("[data-mrem]").forEach(e => e.onclick = () => {
+    const c = M.cats.find(x => x.id === e.dataset.mrem);
+    if (!c.itens.length) { alert("Essa categoria não tem itens para remover."); return; }
+    mRemCat = c.id; mRemSel = new Set(); mRender();
+  });
+  document.querySelectorAll("[data-msel]").forEach(e => e.onchange = () => {
+    if (e.checked) mRemSel.add(e.dataset.msel); else mRemSel.delete(e.dataset.msel);
+    mRender();
+  });
+  document.querySelectorAll("[data-mseltxt]").forEach(e => e.onclick = () => {
+    const id = e.dataset.mseltxt;
+    if (mRemSel.has(id)) mRemSel.delete(id); else mRemSel.add(id);
+    mRender();
+  });
+  document.querySelectorAll("[data-mremcancel]").forEach(e => e.onclick = () => { mRemCat = null; mRemSel = new Set(); mRender(); });
+  document.querySelectorAll("[data-mremok]").forEach(e => e.onclick = () => {
+    const c = M.cats.find(x => x.id === e.dataset.mremok); if (!c || !mRemSel.size) return;
+    const nomes = c.itens.filter(i => mRemSel.has(i.id)).map(i => "• " + i.nome).join("\n");
+    if (!confirm(`Tem certeza que quer remover ${mRemSel.size} item(ns)?\n\n${nomes}\n\nEssa ação não pode ser desfeita.`)) return;
+    c.itens = c.itens.filter(i => !mRemSel.has(i.id));
+    mRemCat = null; mRemSel = new Set(); mSalvarLS(); mRender();
+  });
   document.querySelectorAll("[data-mren]").forEach(e => e.onclick = () => {
     const c = M.cats.find(x => x.id === e.dataset.mren), n = prompt("Novo nome da categoria:", c.nome);
     if (n && n.trim()) { c.nome = n.trim(); mSalvarLS(); mRender(); }
