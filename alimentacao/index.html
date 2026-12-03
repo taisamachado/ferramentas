@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Alimentação</title>
+<meta name="theme-color" content="#2e9e5b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Alimentação">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Arial, sans-serif; background: #eef3ef; color: #1f2937; padding: 16px; }
+.wrap { max-width: 440px; margin: auto; }
+h1 { margin: 4px 0 14px; font-size: 22px; text-align: center; color: #1e6b3f; }
+.card { background: #fff; border-radius: 14px; padding: 14px; margin-bottom: 14px; box-shadow: 0 3px 14px rgba(0,0,0,.08); }
+.card h2 { margin: 0 0 10px; font-size: 15px; color: #374151; }
+.big { font-size: 30px; font-weight: 800; text-align: center; }
+.big small { font-size: 15px; font-weight: 600; color: #6b7280; }
+.bar { height: 12px; background: #e5e7eb; border-radius: 8px; overflow: hidden; margin: 10px 0 6px; }
+.bar span { display: block; height: 100%; width: 0; background: #2e9e5b; }
+.bar span.alerta { background: #f59e0b; }
+.bar span.estourou { background: #dc2626; }
+.sub { text-align: center; font-size: 13px; color: #6b7280; }
+.metas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+label { display: block; font-size: 12px; color: #6b7280; margin-bottom: 4px; }
+input[type=number], textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; }
+textarea { resize: vertical; min-height: 120px; }
+button { font: inherit; font-weight: 700; border: 0; border-radius: 10px; padding: 12px 14px; cursor: pointer; color: #fff; background: #2e9e5b; }
+button.sec { background: #1e3a8a; }
+button.cinza { background: #6b7280; }
+button:disabled { opacity: .45; cursor: default; }
+.acoes { display: flex; gap: 8px; margin-top: 10px; }
+.acoes button { flex: 1; }
+.row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid #f1f5f9; font-size: 14px; }
+.row:first-child { border-top: 0; }
+.row b { white-space: nowrap; }
+.row.err { color: #b91c1c; }
+.row small { display: block; color: #6b7280; font-size: 12px; margin-top: 2px; }
+.total { display: flex; justify-content: space-between; font-weight: 800; padding-top: 10px; border-top: 2px solid #e5e7eb; margin-top: 4px; }
+.rec { background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 10px; margin-top: 10px; font-size: 14px; }
+.rec + .rec { margin-top: 8px; }
+.aviso { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: 10px; margin-top: 10px; font-size: 13px; color: #9a3412; }
+.refeicao { border: 1px solid #e5e7eb; border-radius: 12px; margin-bottom: 10px; overflow: hidden; }
+.refeicao .cab { display: flex; justify-content: space-between; background: #f8fafc; padding: 8px 12px; font-weight: 700; font-size: 14px; }
+.item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid #f1f5f9; font-size: 14px; }
+.item span { flex: 1; }
+.item .x { background: #fee2e2; color: #b91c1c; padding: 4px 9px; border-radius: 8px; font-size: 13px; }
+.vazio { text-align: center; color: #6b7280; font-size: 14px; padding: 8px; }
+.nota { font-size: 12px; color: #6b7280; text-align: center; margin: 4px 8px 20px; }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🥗 Alimentação</h1>
+
+  <div class="card">
+    <div class="big"><span id="consumido">0</span> <small id="deMeta">kcal hoje</small></div>
+    <div class="bar"><span id="barra"></span></div>
+    <div class="sub" id="faltam"></div>
+  </div>
+
+  <div class="card">
+    <h2>Metas (opcional)</h2>
+    <div class="metas">
+      <div><label for="metaDia">Meta do dia (kcal)</label><input type="number" id="metaDia" min="0" step="10" inputmode="numeric" placeholder="Ex.: 1800"></div>
+      <div><label for="metaRef">Meta desta refeição (kcal)</label><input type="number" id="metaRef" min="0" step="10" inputmode="numeric" placeholder="Ex.: 300"></div>
+    </div>
+    <div class="sub" style="margin-top:8px;text-align:left">Usadas para responder "quantos gramas". Se só houver a meta do dia, uso o que ainda falta dela.</div>
+  </div>
+
+  <div class="card">
+    <h2>O que você comeu?</h2>
+    <textarea id="txt" placeholder="150ml leite desnatado&#10;30g abacate&#10;2 ovos&#10;batata doce quantos gramas"></textarea>
+    <div class="acoes">
+      <button type="button" onclick="calcular()">Calcular</button>
+      <button type="button" class="sec" id="btnAdd" onclick="adicionar()" disabled>Adicionar ao dia</button>
+    </div>
+    <div id="resultado" class="hidden" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>Hoje</h2>
+    <div id="log"></div>
+    <div class="acoes"><button type="button" class="cinza" id="btnLimpar" onclick="limparDia()">Limpar o dia</button></div>
+  </div>
+
+  <div class="nota">Valores aproximados (tabelas de composição de alimentos). Serve como referência, não substitui orientação de nutricionista. Dados salvos só neste aparelho.</div>
+</div>
+
+<script>
+// ===== CORE =====
+const GEN = { cs: 15, csob: 10, cc: 5, ccaf: 2, xic: 240, copo: 200, concha: 100 };
+
+// [apelidos separados por |, kcal por 100 g (ou 100 ml), pesos de medidas caseiras em g]
+const FOODS = [
+  ["leite desnatado", 35, { copo: 200, xic: 240 }],
+  ["leite semidesnatado|leite semi desnatado", 46, { copo: 200, xic: 240 }],
+  ["leite integral|leite", 61, { copo: 200, xic: 240 }],
+  ["iogurte desnatado", 41, { pote: 170, cs: 20 }],
+  ["iogurte natural|iogurte", 51, { pote: 170, cs: 20 }],
+  ["queijo minas frescal|queijo minas|queijo branco", 264, { fatia: 30 }],
+  ["queijo cottage|cottage", 98, { cs: 20 }],
+  ["queijo prato", 360, { fatia: 20 }],
+  ["queijo mussarela|queijo muçarela|mussarela|muçarela|mucarela|queijo", 330, { fatia: 20 }],
+  ["ricota", 140, { fatia: 30 }],
+  ["requeijão|requeijao", 257, { cs: 30 }],
+  ["creme de leite", 221, { cs: 15 }],
+  ["leite condensado", 313, { cs: 20 }],
+  ["manteiga", 726, { cc: 5, cs: 15 }],
+  ["margarina", 596, { cc: 5, cs: 15 }],
+
+  ["ovo frito", 240, { un: 46 }],
+  ["ovo mexido", 160, { un: 60 }],
+  ["clara de ovo|clara", 52, { un: 33 }],
+  ["gema de ovo|gema", 322, { un: 17 }],
+  ["ovo cozido|ovo", 146, { un: 50 }],
+
+  ["abacate", 96, { un: 150, cs: 25 }],
+  ["banana", 98, { un: 75 }],
+  ["maçã|maca", 56, { un: 130 }],
+  ["laranja", 37, { un: 150 }],
+  ["mamão|mamao", 40, { fatia: 130 }],
+  ["melão|melao", 29, { fatia: 150 }],
+  ["melancia", 33, { fatia: 200 }],
+  ["uva", 53, { un: 6 }],
+  ["morango", 30, { un: 12 }],
+  ["manga", 64, { un: 200 }],
+  ["abacaxi", 48, { fatia: 75 }],
+  ["pera", 53, { un: 150 }],
+  ["kiwi", 51, { un: 75 }],
+  ["tangerina|mexerica|bergamota", 38, { un: 120 }],
+  ["goiaba", 54, { un: 150 }],
+  ["suco de laranja", 45, { copo: 200 }],
+  ["água de coco|agua de coco", 22, { copo: 200 }],
+
+  ["batata doce", 77, { un: 130, cs: 30 }],
+  ["batata inglesa|batata", 52, { un: 100, cs: 30 }],
+  ["mandioca|aipim|macaxeira", 125, { un: 100 }],
+  ["inhame", 97, { un: 100 }],
+  ["arroz integral", 124, { cs: 25, xic: 160 }],
+  ["arroz branco|arroz", 128, { cs: 25, xic: 160 }],
+  ["feijão preto|feijao preto", 77, { concha: 90, cs: 25 }],
+  ["feijão carioca|feijao carioca|feijão|feijao", 76, { concha: 90, cs: 25 }],
+  ["lentilha", 93, { cs: 25 }],
+  ["grão de bico|grao de bico", 164, { cs: 25 }],
+  ["macarrão|macarrao|massa|espaguete", 102, {}],
+  ["pão de queijo|pao de queijo", 340, { un: 30 }],
+  ["pão de forma|pao de forma|pão integral|pao integral", 253, { fatia: 25 }],
+  ["pão francês|pao frances|pão de sal|pão|pao", 300, { un: 50 }],
+  ["cuscuz", 113, { un: 100 }],
+  ["aveia", 394, { cs: 15 }],
+  ["granola", 400, { cs: 15 }],
+  ["cream cracker", 432, { un: 6 }],
+  ["bolo", 360, { fatia: 60 }],
+  ["pizza", 267, { fatia: 100 }],
+
+  ["pasta de amendoim|manteiga de amendoim", 588, { cs: 15, cc: 5 }],
+  ["amendoim", 580, {}],
+  ["castanha do pará|castanha do para|castanha-do-pará", 643, { un: 4 }],
+  ["castanha de caju", 570, { un: 2 }],
+  ["amêndoa|amendoa", 580, { un: 1.2 }],
+  ["noz|nozes", 620, { un: 5 }],
+  ["chia", 486, { cs: 12 }],
+  ["linhaça|linhaca", 495, { cs: 10 }],
+
+  ["azeite|óleo|oleo", 884, { cc: 4, cs: 13 }],
+  ["açúcar|acucar", 387, { cc: 5, cs: 15 }],
+  ["mel", 309, { cc: 7, cs: 20 }],
+  ["chocolate amargo", 570, { quad: 5 }],
+  ["chocolate", 540, { quad: 5 }],
+  ["brigadeiro", 400, { un: 20 }],
+  ["sorvete", 221, { bola: 60 }],
+
+  ["café|cafe", 2, { xic: 50 }],
+  ["chá|cha", 1, { xic: 240, copo: 200 }],
+  ["água|agua", 0, { copo: 200 }],
+  ["cerveja", 43, { lata: 350, copo: 300 }],
+  ["vinho", 85, { copo: 150 }],
+  ["coca cola zero|coca zero|refrigerante zero|refrigerante diet", 0, { lata: 350, copo: 200 }],
+  ["refrigerante|coca cola|coca|guaraná|guarana", 42, { lata: 350, copo: 200 }],
+  ["whey protein|whey|proteína em pó|proteina em po", 400, { scoop: 30 }],
+
+  ["peito de frango|filé de frango|file de frango|frango grelhado|frango", 159, { un: 120 }],
+  ["frango cozido|frango desfiado", 163, { cs: 25 }],
+  ["sobrecoxa|coxa", 215, { un: 100 }],
+  ["patinho", 219, { un: 100 }],
+  ["alcatra", 241, { un: 100 }],
+  ["filé mignon|file mignon", 220, { un: 100 }],
+  ["carne moída|carne moida", 212, { cs: 25 }],
+  ["carne|bife|carne bovina", 230, { un: 100 }],
+  ["carne de porco|bisteca|lombo|porco", 210, { un: 100 }],
+  ["bacon", 550, { fatia: 8 }],
+  ["linguiça|linguica", 280, { un: 60 }],
+  ["presunto", 129, { fatia: 15 }],
+  ["peito de peru", 100, { fatia: 15 }],
+  ["mortadela", 269, { fatia: 15 }],
+  ["salsicha", 252, { un: 50 }],
+  ["tilápia|tilapia|peixe", 128, { un: 120 }],
+  ["salmão|salmao", 220, { un: 120 }],
+  ["atum", 116, { lata: 120 }],
+
+  ["brócolis|brocolis", 25, {}],
+  ["couve-flor|couve flor", 23, {}],
+  ["alface", 11, {}],
+  ["tomate", 15, { un: 100 }],
+  ["cenoura", 34, { un: 80 }],
+  ["pepino", 10, {}],
+  ["abobrinha", 19, {}],
+  ["beterraba", 32, { un: 80 }],
+  ["couve", 90, { cs: 20 }],
+  ["chuchu", 19, {}],
+  ["vagem", 25, {}],
+  ["espinafre", 23, {}],
+  ["abóbora|abobora", 40, {}],
+  ["berinjela", 20, {}],
+  ["salada", 15, {}]
+];
+
+const key = s => String(s).toLowerCase()
+  .replace(/(ões|ães|ãos)(?=\s|$)/g, "ão")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean)
+  .map(w => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) ? w.slice(0, -1) : w).join(" ");
+
+const IDX = [];
+FOODS.forEach(f => f[0].split("|").forEach(a => IDX.push({ k: key(a), f })));
+IDX.sort((a, b) => b.k.length - a.k.length);
+
+function findFood(name) {
+  const n = " " + key(name) + " ";
+  for (const e of IDX) if (n.includes(" " + e.k + " ")) return { nome: e.f[0].split("|")[0], kcal: e.f[1], u: e.f[2] || {} };
+  return null;
+}
+
+const NUMW = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, "três": 3, quatro: 4, cinco: 5, meio: 0.5, meia: 0.5 };
+const UNITS = "kg|gramas?|gr|g|ml|litros?|l|colher(?:es)?(?:\\s+de)?(?:\\s+(?:sopa|sobremesa|ch[aá]|caf[eé]))?|x[ií]caras?|copos?|fatias?|peda[cç]os?|unidades?|und|un|x|conchas?|scoops?|doses?|latas?|potes?|bolas?|quadrad(?:os?|inhos?)";
+const LINE_RE = new RegExp("^(\\d+\\/\\d+|\\d+(?:[.,]\\d+)?|(?:meio|meia|uma|um|duas|dois|tr[eê]s|quatro|cinco)(?![a-zà-ÿ]))?\\s*(?:(" + UNITS + ")(?![a-zà-ÿ]))?\\s*(?:de\\s+)?(.*)$");
+
+function unitKey(u) {
+  if (!u) return "un";
+  u = u.replace(/\s+/g, " ").trim();
+  if (u === "kg") return "kg";
+  if (/^(g|gr|gramas?)$/.test(u)) return "g";
+  if (u === "ml") return "ml";
+  if (/^(litros?|l)$/.test(u)) return "l";
+  if (/^colher/.test(u)) { if (/sobremesa/.test(u)) return "csob"; if (/ch[aá]/.test(u)) return "cc"; if (/caf[eé]/.test(u)) return "ccaf"; return "cs"; }
+  if (/^x[ií]cara/.test(u)) return "xic";
+  if (/^copo/.test(u)) return "copo";
+  if (/^(fatia|peda)/.test(u)) return "fatia";
+  if (/^conch/.test(u)) return "concha";
+  if (/^(scoop|dose)/.test(u)) return "scoop";
+  if (/^lata/.test(u)) return "lata";
+  if (/^pote/.test(u)) return "pote";
+  if (/^bola/.test(u)) return "bola";
+  if (/^quadrad/.test(u)) return "quad";
+  return "un";
+}
+const UNIT_NOME = { un: "unidade", fatia: "fatia", lata: "lata", pote: "pote", bola: "bola", quad: "quadradinho", scoop: "medida", xic: "xícara", copo: "copo", concha: "concha", cs: "colher de sopa", csob: "colher de sobremesa", cc: "colher de chá", ccaf: "colher de café" };
+
+function gramas(food, qty, unit) {
+  if (unit === "g" || unit === "ml") return qty;
+  if (unit === "kg" || unit === "l") return qty * 1000;
+  const per = food.u[unit] != null ? food.u[unit] : GEN[unit];
+  return per == null ? null : qty * per;
+}
+
+function splitItems(text) {
+  return String(text)
+    .replace(/([a-zA-Zà-ÿÀ-ß])(?=\d)/g, "$1\n")
+    .split(/\n|;|\+|,(?!\d)|\s+e\s+(?=\d)/i)
+    .map(s => s.trim()).filter(Boolean);
+}
+
+const fmt = n => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+
+function parseLine(raw) {
+  const s = raw.toLowerCase().replace(/\s+/g, " ").trim();
+  const km = s.match(/(\d+(?:[.,]\d+)?)\s*kcal/);
+  if (km) {
+    const nome = s.replace(km[0], "").replace(/[-–:()]/g, " ").replace(/\s+/g, " ").trim() || "item";
+    return { tipo: "kcal", raw, label: nome, kcal: Math.round(parseFloat(km[1].replace(",", "."))) };
+  }
+  if (/\b(quanto|quanta|quantos|quantas)\b|\?/.test(s)) {
+    const ml = /\bml\b/.test(s);
+    const nome = s.replace(/\b(quanto|quanta|quantos|quantas|gramas?|grs?|ml|posso|devo|comer|em)\b|\?/g, " ")
+      .replace(/\s+/g, " ").trim().replace(/^(de|do|da)\s+/, "").replace(/\s+(de|do|da)$/, "");
+    const food = nome ? findFood(nome) : null;
+    if (!food) return { tipo: "erro", raw, msg: "Não encontrei esse alimento para calcular a quantidade." };
+    return { tipo: "pergunta", raw, label: nome, food, un: ml ? "ml" : "g" };
+  }
+  const m = s.match(LINE_RE);
+  const numTxt = m[1];
+  let qty = 1;
+  if (numTxt) {
+    if (NUMW[numTxt] != null) qty = NUMW[numTxt];
+    else if (numTxt.includes("/")) { const [a, b] = numTxt.split("/").map(Number); qty = b ? a / b : 1; }
+    else qty = parseFloat(numTxt.replace(",", "."));
+  }
+  const unit = unitKey(m[2]);
+  const nome = (m[3] || "").trim();
+  if (!nome) return { tipo: "erro", raw, msg: "Faltou dizer qual é o alimento." };
+  const food = findFood(nome);
+  if (!food) return { tipo: "erro", raw, msg: `Não encontrei "${nome}". Digite com as calorias, ex.: ${nome} 120 kcal` };
+  const g = gramas(food, qty, unit);
+  if (g == null) return { tipo: "erro", raw, msg: `Não sei o peso de 1 ${UNIT_NOME[unit] || "unidade"} de ${food.nome}. Use gramas, ex.: 100 g ${food.nome}` };
+  let label = s;
+  if (unit !== "g" && unit !== "ml") label += ` (${fmt(Math.round(g))} g)`;
+  return { tipo: "item", raw, label, kcal: Math.round(g * food.kcal / 100) };
+}
+
+// ctx = { meal, goal, eaten }
+function analyze(text, ctx) {
+  const linhas = splitItems(text).map(parseLine);
+  const soma = linhas.reduce((a, l) => a + (l.kcal || 0), 0);
+  const perguntas = linhas.filter(l => l.tipo === "pergunta");
+  const recs = [];
+  let aviso = "";
+  if (perguntas.length) {
+    let alvo, ref;
+    if (ctx.meal > 0) { alvo = ctx.meal - soma; ref = `a meta da refeição (${ctx.meal} kcal)`; }
+    else if (ctx.goal > 0) { alvo = ctx.goal - ctx.eaten - soma; ref = `o que falta da meta do dia (${ctx.goal} kcal)`; }
+    else aviso = "Para eu calcular a quantidade, defina a meta da refeição ou a meta do dia.";
+    if (!aviso) {
+      const cada = alvo / perguntas.length;
+      perguntas.forEach(p => {
+        const g = cada > 0 ? Math.max(0, Math.round(cada / p.food.kcal * 100 / 5) * 5) : 0;
+        const kcal = Math.round(g * p.food.kcal / 100);
+        recs.push({ label: p.label, g, un: p.un, kcal, ref, passou: cada <= 0 });
+      });
+    }
+  }
+  const total = soma + recs.reduce((a, r) => a + r.kcal, 0);
+  const itens = linhas.filter(l => l.tipo === "item" || l.tipo === "kcal").map(l => ({ nome: l.label, kcal: l.kcal }))
+    .concat(recs.filter(r => r.g > 0).map(r => ({ nome: `${fmt(r.g)} ${r.un} ${r.label} (sugerido)`, kcal: r.kcal })));
+  return { linhas, recs, aviso, total, itens };
+}
+// ===== FIM CORE =====
+
+// ===== UI =====
+const $ = id => document.getElementById(id);
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const KEY = "alimentacao_v1";
+let S = { goal: 0, meal: 0, days: {} };
+try { const v = JSON.parse(localStorage.getItem(KEY)); if (v && typeof v === "object") S = Object.assign(S, v); } catch (e) {}
+if (!S.days || typeof S.days !== "object") S.days = {};
+const hoje = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+function persistir() {
+  const ks = Object.keys(S.days).sort();
+  while (ks.length > 30) delete S.days[ks.shift()];
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { alert("Não consegui salvar (sem espaço no navegador)."); }
+}
+const refeicoes = () => S.days[hoje()] || [];
+const totalDia = () => refeicoes().reduce((a, r) => a + r.itens.reduce((b, i) => b + i.kcal, 0), 0);
+let cur = null;
+
+function resumo() {
+  const t = totalDia(), meta = Number(S.goal) || 0;
+  $("consumido").textContent = fmt(t);
+  $("deMeta").textContent = meta ? "/ " + fmt(meta) + " kcal" : "kcal hoje";
+  const pc = meta ? Math.min(100, t / meta * 100) : 0;
+  const b = $("barra");
+  b.style.width = pc + "%";
+  b.className = meta && t > meta ? "estourou" : (meta && t > meta * 0.9 ? "alerta" : "");
+  $("faltam").textContent = !meta ? "Defina a meta do dia para acompanhar o progresso." : t > meta ? "Passou " + fmt(t - meta) + " kcal da meta." : "Faltam " + fmt(meta - t) + " kcal.";
+}
+
+function renderLog() {
+  const rs = refeicoes();
+  $("log").innerHTML = rs.length ? rs.map(r => `<div class="refeicao">
+      <div class="cab"><span>${esc(r.hora)}</span><span>${fmt(r.itens.reduce((a, i) => a + i.kcal, 0))} kcal</span></div>
+      ${r.itens.map((i, n) => `<div class="item"><span>${esc(i.nome)}</span><b>${fmt(i.kcal)}</b><button type="button" class="x" onclick="removerItem('${r.id}',${n})" aria-label="Remover">✕</button></div>`).join("")}
+    </div>`).join("") : '<div class="vazio">Nada registrado hoje.</div>';
+  $("btnLimpar").classList.toggle("hidden", !rs.length);
+  resumo();
+}
+
+function calcular() {
+  const t = $("txt").value.trim();
+  if (!t) { alert("Digite o que você comeu."); return; }
+  cur = analyze(t, { meal: Number(S.meal) || 0, goal: Number(S.goal) || 0, eaten: totalDia() });
+  let h = cur.linhas.map(l => l.tipo === "erro"
+    ? `<div class="row err"><span>${esc(l.raw)}<small>${esc(l.msg)}</small></span></div>`
+    : l.tipo === "pergunta" ? ""
+    : `<div class="row"><span>${esc(l.label)}</span><b>${fmt(l.kcal)} kcal</b></div>`).join("");
+  h += `<div class="total"><span>Total</span><span>${fmt(cur.total)} kcal</span></div>`;
+  h += cur.recs.map(r => r.passou
+    ? `<div class="aviso"><b>${esc(r.label)}</b>: você já chegou em ${esc(r.ref)}. Sugiro não adicionar mais.</div>`
+    : `<div class="rec">🍽️ <b>${esc(r.label)}: ${fmt(r.g)} ${r.un}</b> (≈ ${fmt(r.kcal)} kcal) para fechar ${esc(r.ref)}.</div>`).join("");
+  if (cur.aviso) h += `<div class="aviso">${esc(cur.aviso)}</div>`;
+  const meta = Number(S.goal) || 0;
+  if (meta && cur.itens.length) h += `<div class="sub" style="margin-top:10px">Com isso o dia fica em ${fmt(totalDia() + cur.total)} / ${fmt(meta)} kcal.</div>`;
+  $("resultado").innerHTML = h;
+  $("resultado").classList.remove("hidden");
+  $("btnAdd").disabled = !cur.itens.length;
+}
+
+function adicionar() {
+  if (!cur || !cur.itens.length) return;
+  const d = new Date(), k = hoje();
+  (S.days[k] = S.days[k] || []).push({ id: uid(), hora: String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"), itens: cur.itens });
+  persistir();
+  cur = null; $("txt").value = ""; $("resultado").classList.add("hidden"); $("btnAdd").disabled = true;
+  renderLog();
+}
+
+function removerItem(id, n) {
+  const k = hoje(), rs = S.days[k] || [], r = rs.find(x => x.id === id); if (!r) return;
+  const it = r.itens[n]; if (!it) return;
+  if (!confirm(`Tem certeza que quer remover "${it.nome}"?\n\nEssa ação não pode ser desfeita.`)) return;
+  r.itens.splice(n, 1);
+  if (!r.itens.length) S.days[k] = rs.filter(x => x.id !== id);
+  persistir(); renderLog();
+}
+
+function limparDia() {
+  if (!confirm("Tem certeza que quer apagar tudo o que foi registrado hoje?\n\nEssa ação não pode ser desfeita.")) return;
+  delete S.days[hoje()]; persistir(); renderLog();
+}
+
+$("metaDia").value = S.goal || "";
+$("metaRef").value = S.meal || "";
+$("metaDia").onchange = () => { S.goal = Math.max(0, Number($("metaDia").value) || 0); persistir(); renderLog(); };
+$("metaRef").onchange = () => { S.meal = Math.max(0, Number($("metaRef").value) || 0); persistir(); };
+renderLog();
+
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+</script>
+</body>
+</html>
