@@ -66,6 +66,13 @@ button:disabled { opacity: .45; cursor: default; }
   </div>
 
   <div class="card">
+    <h2>IA para alimentos fora da lista (opcional)</h2>
+    <label for="chave">Chave do Gemini</label>
+    <input type="password" id="chave" autocomplete="off" placeholder="Cole sua chave aqui" style="width:100%;font:inherit;padding:10px;border:1px solid #d1d5db;border-radius:10px">
+    <div class="sub" style="margin-top:8px;text-align:left">Grátis em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Fica salva só neste aparelho. Só o que a lista local não reconhece é enviado ao Google.</div>
+  </div>
+
+  <div class="card">
     <h2>Metas (opcional)</h2>
     <div class="metas">
       <div><label for="metaDia">Meta do dia (kcal)</label><input type="number" id="metaDia" min="0" step="10" inputmode="numeric" placeholder="Ex.: 1800"></div>
@@ -234,7 +241,13 @@ IDX.sort((a, b) => b.k.length - a.k.length);
 
 function findFood(name) {
   const n = " " + key(name) + " ";
-  for (const e of IDX) if (n.includes(" " + e.k + " ")) return { nome: e.f[0].split("|")[0], kcal: e.f[1], u: e.f[2] || {} };
+  // só aceita se o alimento abre o nome e não é prato composto ("pastel de carne", "pão com ovo", "bolo de cenoura")
+  for (const e of IDX) {
+    const p = " " + e.k + " ";
+    if (!n.startsWith(p)) continue;
+    if (/^(com|c|ao|na|no|e|de|do|da)\s/.test(n.slice(p.length))) continue;
+    return { nome: e.f[0].split("|")[0], kcal: e.f[1], u: e.f[2] || {} };
+  }
   return null;
 }
 
@@ -291,7 +304,7 @@ function parseLine(raw) {
     const nome = s.replace(/\b(quanto|quanta|quantos|quantas|gramas?|grs?|ml|posso|devo|comer|em)\b|\?/g, " ")
       .replace(/\s+/g, " ").trim().replace(/^(de|do|da)\s+/, "").replace(/\s+(de|do|da)$/, "");
     const food = nome ? findFood(nome) : null;
-    if (!food) return { tipo: "erro", raw, msg: "Não encontrei esse alimento para calcular a quantidade." };
+    if (!food) return { tipo: "erro", raw, q: true, nome, un: ml ? "ml" : "g", msg: "Não encontrei esse alimento para calcular a quantidade." };
     return { tipo: "pergunta", raw, label: nome, food, un: ml ? "ml" : "g" };
   }
   const m = s.match(LINE_RE);
@@ -314,9 +327,63 @@ function parseLine(raw) {
   return { tipo: "item", raw, label, kcal: Math.round(g * food.kcal / 100) };
 }
 
-// ctx = { meal, goal, eaten }
-function analyze(text, ctx) {
-  const linhas = splitItems(text).map(parseLine);
+// ===== IA (Gemini) =====
+const GEMINI_MODEL = "gemini-2.5-flash";
+function montarPrompt(pendentes) {
+  return "Você é um nutricionista brasileiro. Para cada linha abaixo, estime as calorias usando valores médios de tabelas de composição de alimentos (TACO/USDA).\n" +
+    "Responda SOMENTE um JSON: um array com um objeto por linha, na mesma ordem, com os campos:\n" +
+    '- "i": número da linha;\n' +
+    '- "nome": nome curto do alimento;\n' +
+    '- "tipo": "item" se a linha informa a quantidade, ou "pergunta" se a linha pergunta quanto comer;\n' +
+    '- "kcal": kcal TOTAL da quantidade informada (só para "item");\n' +
+    '- "g": peso estimado em gramas da quantidade informada (só para "item");\n' +
+    '- "kcal100": kcal por 100 g (ou 100 ml) do alimento (obrigatório para "pergunta").\n' +
+    "Use números, sem texto fora do JSON.\n\nLinhas:\n" + pendentes.map((p, i) => `${i}. ${p.raw}`).join("\n");
+}
+function lerRespostaIA(txt, pendentes) {
+  const m = String(txt).match(/\[[\s\S]*\]/);
+  if (!m) throw new Error("Resposta inesperada da IA.");
+  const arr = JSON.parse(m[0]);
+  const out = [];
+  arr.forEach(o => {
+    const p = pendentes[Number(o.i)];
+    if (!p) return;
+    const nome = String(o.nome || p.nome || p.raw).slice(0, 60);
+    if (o.tipo === "pergunta" || p.q) {
+      const k = Number(o.kcal100);
+      if (k >= 0 && isFinite(k)) out.push({ idx: p.idx, linha: { tipo: "pergunta", raw: p.raw, label: p.nome || nome, food: { nome, kcal: k, u: {} }, un: p.un || "g", ia: true } });
+    } else {
+      const k = Number(o.kcal), g = Number(o.g);
+      if (k >= 0 && isFinite(k)) out.push({ idx: p.idx, linha: { tipo: "item", raw: p.raw, label: p.raw.toLowerCase() + (g > 0 ? ` (${fmt(Math.round(g))} g)` : ""), kcal: Math.round(k), ia: true } });
+    }
+  });
+  return out;
+}
+async function consultarGemini(pendentes, chave) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": chave },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: montarPrompt(pendentes) }] }],
+      generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
+    })
+  });
+  if (!r.ok) {
+    if (r.status === 429) throw new Error("Limite gratuito da IA atingido. Tente de novo em instantes.");
+    if (r.status === 400 || r.status === 403) throw new Error("A chave do Gemini parece inválida.");
+    throw new Error("A IA não respondeu (erro " + r.status + ").");
+  }
+  const j = await r.json();
+  const t = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts.map(p => p.text || "").join("");
+  if (!t) throw new Error("A IA devolveu uma resposta vazia.");
+  return lerRespostaIA(t, pendentes);
+}
+// ===== FIM IA =====
+
+// linhas já prontas (opcional) permitem trocar linhas com erro por resultados da IA
+function analyze(text, ctx, prontas) {
+  const linhas = prontas || splitItems(text).map(parseLine);
   const soma = linhas.reduce((a, l) => a + (l.kcal || 0), 0);
   const perguntas = linhas.filter(l => l.tipo === "pergunta");
   const recs = [];
@@ -346,9 +413,10 @@ function analyze(text, ctx) {
 const $ = id => document.getElementById(id);
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const KEY = "alimentacao_v1";
-let S = { goal: 0, meal: 0, days: {} };
+let S = { goal: 1800, meal: 0, days: {} };
 try { const v = JSON.parse(localStorage.getItem(KEY)); if (v && typeof v === "object") S = Object.assign(S, v); } catch (e) {}
 if (!S.days || typeof S.days !== "object") S.days = {};
+if (!(Number(S.goal) > 0)) S.goal = 1800;
 const hoje = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function persistir() {
@@ -368,7 +436,7 @@ function resumo() {
   const b = $("barra");
   b.style.width = pc + "%";
   b.className = meta && t > meta ? "estourou" : (meta && t > meta * 0.9 ? "alerta" : "");
-  $("faltam").textContent = !meta ? "Defina a meta do dia para acompanhar o progresso." : t > meta ? "Passou " + fmt(t - meta) + " kcal da meta." : "Faltam " + fmt(meta - t) + " kcal.";
+  $("faltam").textContent = !meta ? "Defina a meta do dia para acompanhar o progresso." : t > meta ? "Passou " + fmt(t - meta) + " kcal da meta." : "Faltam " + fmt(meta - t) + " kcal para o resto do dia.";
 }
 
 function renderLog() {
@@ -381,21 +449,42 @@ function renderLog() {
   resumo();
 }
 
-function calcular() {
+async function calcular() {
   const t = $("txt").value.trim();
   if (!t) { alert("Digite o que você comeu."); return; }
-  cur = analyze(t, { meal: Number(S.meal) || 0, goal: Number(S.goal) || 0, eaten: totalDia() });
+  const ctx = { meal: Number(S.meal) || 0, goal: Number(S.goal) || 0, eaten: totalDia() };
+  const linhas = splitItems(t).map(parseLine);
+  let avisoIA = "";
+  const pend = linhas.map((l, idx) => ({ l, idx })).filter(x => x.l.tipo === "erro" && !/Faltou dizer/.test(x.l.msg))
+    .map(x => ({ idx: x.idx, raw: x.l.raw, q: !!x.l.q, nome: x.l.nome, un: x.l.un }));
+  if (pend.length) {
+    if (!S.key) avisoIA = "Alguns itens não estão na lista. Cole a chave do Gemini (acima) para eu calcular qualquer alimento.";
+    else {
+      const btn = document.querySelector('button[onclick="calcular()"]');
+      btn.disabled = true; btn.textContent = "Consultando IA...";
+      try { (await consultarGemini(pend, S.key)).forEach(r => { linhas[r.idx] = r.linha; }); }
+      catch (e) { avisoIA = !navigator.onLine ? "Sem internet para consultar a IA." : ((e && e.message) || "Não consegui consultar a IA."); }
+      btn.disabled = false; btn.textContent = "Calcular";
+    }
+  }
+  cur = analyze(t, ctx, linhas);
   let h = cur.linhas.map(l => l.tipo === "erro"
     ? `<div class="row err"><span>${esc(l.raw)}<small>${esc(l.msg)}</small></span></div>`
     : l.tipo === "pergunta" ? ""
-    : `<div class="row"><span>${esc(l.label)}</span><b>${fmt(l.kcal)} kcal</b></div>`).join("");
+    : `<div class="row"><span>${esc(l.label)}${l.ia ? "<small>🤖 estimado por IA</small>" : ""}</span><b>${fmt(l.kcal)} kcal</b></div>`).join("");
   h += `<div class="total"><span>Total</span><span>${fmt(cur.total)} kcal</span></div>`;
   h += cur.recs.map(r => r.passou
     ? `<div class="aviso"><b>${esc(r.label)}</b>: você já chegou em ${esc(r.ref)}. Sugiro não adicionar mais.</div>`
     : `<div class="rec">🍽️ <b>${esc(r.label)}: ${fmt(r.g)} ${r.un}</b> (≈ ${fmt(r.kcal)} kcal) para fechar ${esc(r.ref)}.</div>`).join("");
   if (cur.aviso) h += `<div class="aviso">${esc(cur.aviso)}</div>`;
+  if (avisoIA) h += `<div class="aviso">${esc(avisoIA)}</div>`;
+  if (cur.linhas.some(l => l.ia)) h += `<div class="sub" style="margin-top:8px">🤖 Itens com IA são estimativas e podem variar.</div>`;
   const meta = Number(S.goal) || 0;
-  if (meta && cur.itens.length) h += `<div class="sub" style="margin-top:10px">Com isso o dia fica em ${fmt(totalDia() + cur.total)} / ${fmt(meta)} kcal.</div>`;
+  if (meta && cur.itens.length) {
+    const depois = meta - (totalDia() + cur.total);
+    h += `<div class="rec" style="background:#eff6ff;border-color:#bfdbfe">📊 Com isso o dia fica em ${fmt(totalDia() + cur.total)} / ${fmt(meta)} kcal. ` +
+      (depois >= 0 ? `<b>Ainda faltam ${fmt(depois)} kcal para o resto do dia.</b>` : `<b>Passa ${fmt(-depois)} kcal da meta do dia.</b>`) + `</div>`;
+  }
   $("resultado").innerHTML = h;
   $("resultado").classList.remove("hidden");
   $("btnAdd").disabled = !cur.itens.length;
@@ -424,6 +513,8 @@ function limparDia() {
   delete S.days[hoje()]; persistir(); renderLog();
 }
 
+$("chave").value = S.key || "";
+$("chave").onchange = () => { S.key = $("chave").value.trim(); persistir(); };
 $("metaDia").value = S.goal || "";
 $("metaRef").value = S.meal || "";
 $("metaDia").onchange = () => { S.goal = Math.max(0, Number($("metaDia").value) || 0); persistir(); renderLog(); };
